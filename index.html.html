@@ -1,0 +1,704 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Registro de producción</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Producción">
+<meta name="theme-color" content="#111111">
+<link rel="manifest" id="pwa-manifest">
+<link rel="apple-touch-icon" id="apple-icon">
+<script>
+// ── PWA SETUP (inline manifest + icon + service worker) ──
+(function(){
+  // Generate a simple chicken emoji icon as SVG → PNG via canvas
+  function makeIcon(size){
+    const c=document.createElement('canvas');c.width=size;c.height=size;
+    const ctx=c.getContext('2d');
+    ctx.fillStyle='#111111';
+    ctx.beginPath();ctx.roundRect(0,0,size,size,size*0.2);ctx.fill();
+    ctx.font=Math.round(size*0.6)+'px serif';ctx.textAlign='center';ctx.textBaseline='middle';
+    ctx.fillText('🐔',size/2,size/2+size*0.04);
+    return c.toDataURL('image/png');
+  }
+  const icon192=makeIcon(192);
+  const icon512=makeIcon(512);
+
+  // Set apple touch icon
+  document.getElementById('apple-icon').href=icon192;
+
+  // Inline manifest as blob
+  const manifest={
+    name:'Registro de Producción',
+    short_name:'Producción',
+    description:'Registro diario de producción avícola',
+    start_url:'.',
+    display:'standalone',
+    background_color:'#f9fafb',
+    theme_color:'#111111',
+    orientation:'portrait-primary',
+    icons:[
+      {src:icon192,sizes:'192x192',type:'image/png',purpose:'any maskable'},
+      {src:icon512,sizes:'512x512',type:'image/png',purpose:'any maskable'}
+    ]
+  };
+  const blob=new Blob([JSON.stringify(manifest)],{type:'application/manifest+json'});
+  document.getElementById('pwa-manifest').href=URL.createObjectURL(blob);
+
+  // Register service worker (inline as blob)
+  if('serviceWorker' in navigator){
+    const swCode=`
+const CACHE='prod-v1';
+const ASSETS=[self.location.href];
+self.addEventListener('install',e=>{e.waitUntil(caches.open(CACHE).then(c=>c.addAll(ASSETS)).then(()=>self.skipWaiting()));});
+self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim()));});
+self.addEventListener('fetch',e=>{e.respondWith(caches.match(e.request).then(r=>r||fetch(e.request).then(res=>{const clone=res.clone();caches.open(CACHE).then(c=>c.put(e.request,clone));return res;}).catch(()=>caches.match(e.request))));});
+`;
+    const swBlob=new Blob([swCode],{type:'application/javascript'});
+    const swURL=URL.createObjectURL(swBlob);
+    navigator.serviceWorker.register(swURL,{scope:'./'}).catch(()=>{});
+  }
+})();
+</script>
+<style>
+*{box-sizing:border-box;margin:0;padding:0;}
+body{font-family:system-ui,sans-serif;font-size:14px;color:#1a1a1a;background:#f9fafb;padding:1rem;}
+h1{font-size:17px;font-weight:700;margin-bottom:1rem;color:#111;}
+.toolbar{display:flex;align-items:center;gap:8px;margin-bottom:1rem;flex-wrap:wrap;}
+.toolbar input[type="date"]{font-size:13px;padding:5px 8px;border:1px solid #ddd;border-radius:6px;background:#fff;}
+.btn{font-size:12px;padding:6px 14px;cursor:pointer;border:1px solid #ddd;border-radius:6px;background:#f5f5f5;color:#333;}
+.btn-primary{background:#111;color:#fff;border-color:#111;}
+.tabs{display:flex;gap:4px;flex-wrap:wrap;margin-bottom:1.25rem;border-bottom:2px solid #e5e5e5;}
+.tab-btn{font-size:13px;padding:7px 14px;border:none;background:none;cursor:pointer;color:#666;border-bottom:3px solid transparent;margin-bottom:-2px;border-radius:4px 4px 0 0;font-weight:500;}
+.tab-btn.active{color:#111;border-bottom-color:#111;font-weight:700;}
+.tab-panel{display:none;}.tab-panel.active{display:block;}
+.sec-title{font-size:11px;font-weight:700;margin:1.25rem 0 .6rem;padding-bottom:4px;border-bottom:1px solid #e5e5e5;color:#444;text-transform:uppercase;letter-spacing:.05em;}
+.table-wrap{overflow-x:auto;border:1px solid #e5e5e5;border-radius:8px;margin-bottom:.75rem;background:#fff;}
+table{width:100%;border-collapse:collapse;}
+thead th{background:#f8f8f8;font-weight:600;font-size:11px;padding:7px 9px;text-align:center;border-bottom:1px solid #e5e5e5;color:#555;white-space:nowrap;}
+thead th:first-child{text-align:left;}
+tbody tr{border-bottom:1px solid #f0f0f0;}
+tbody tr:last-child{border-bottom:none;}
+tbody td{padding:5px 9px;vertical-align:middle;font-size:12px;}
+tbody td:first-child{color:#555;}
+.total-row td{background:#f3f4f6;font-weight:700;font-size:12px;}
+.total-row td:first-child{color:#111;}
+.tc{text-align:center;}
+.ni{width:72px;text-align:center;font-size:12px;padding:4px;border:1px solid #ddd;border-radius:5px;background:#fff;color:#111;}
+.ni:focus{outline:none;box-shadow:0 0 0 2px #3b82f640;}
+.ni-time{width:66px;}.ni-sm{width:56px;}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:1rem;}
+.grid3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:1rem;}
+@media(max-width:560px){.grid2,.grid3{grid-template-columns:1fr;}}
+.card{border:1px solid #e5e5e5;border-radius:8px;padding:.85rem 1rem;background:#fff;}
+.card label{font-size:11px;color:#666;display:block;margin-bottom:4px;}
+.card input{width:100%;font-size:13px;padding:5px 7px;border:1px solid #ddd;border-radius:5px;background:#fff;color:#111;}
+.card input:focus{outline:none;box-shadow:0 0 0 2px #3b82f640;}
+.res-card{border:1px solid #3b82f6;border-radius:8px;padding:.7rem 1rem;background:#eff6ff;display:inline-block;min-width:155px;margin:.5rem .4rem 0 0;}
+.res-card .rl{font-size:11px;color:#1d4ed8;margin-bottom:2px;}
+.res-card .rv{font-size:17px;font-weight:700;color:#1d4ed8;}
+.res-card .rd{font-size:11px;color:#3b82f6;margin-top:2px;}
+.gain{color:#16a34a;font-weight:700;}.loss{color:#dc2626;font-weight:700;}.neutral{color:#9ca3af;}
+.err-msg{font-size:11px;color:#dc2626;display:none;margin-top:2px;}
+.input-error{border-color:#f87171!important;}
+.hint{font-size:11px;color:#9ca3af;margin-top:3px;}
+.badge{display:inline-block;font-size:11px;padding:2px 8px;border-radius:20px;background:#dcfce7;color:#15803d;margin-left:6px;}
+.no-data{text-align:center;padding:2rem;color:#9ca3af;font-size:13px;}
+.ht{width:100%;border-collapse:collapse;font-size:11px;}
+.ht th{background:#f8f8f8;font-weight:600;padding:6px 8px;text-align:center;border-bottom:1px solid #e5e5e5;color:#555;white-space:nowrap;}
+.ht th:first-child{text-align:left;}
+.ht td{padding:5px 8px;text-align:center;border-bottom:1px solid #f0f0f0;white-space:nowrap;}
+.ht td:first-child{text-align:left;color:#666;}
+.ht tr:last-child td{border-bottom:none;}
+.del-btn{background:none;border:none;cursor:pointer;color:#9ca3af;font-size:13px;padding:2px 4px;border-radius:4px;}
+.del-btn:hover{background:#fee2e2;color:#b91c1c;}
+.media-info{font-size:11px;color:#1d4ed8;font-weight:600;}
+.pdf-modal{display:none;position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,.45);z-index:100;align-items:center;justify-content:center;}
+.pdf-modal.open{display:flex;}
+.pdf-box{background:#fff;border-radius:12px;padding:1.5rem;width:360px;max-width:95vw;}
+.pdf-box h3{font-size:15px;font-weight:600;margin-bottom:.75rem;}
+.pdf-check{display:flex;align-items:center;gap:8px;padding:7px 0;font-size:13px;border-bottom:1px solid #f0f0f0;}
+.pdf-check:last-of-type{border-bottom:none;}
+.pdf-check input[type=checkbox]{width:15px;height:15px;cursor:pointer;}
+.pdf-actions{display:flex;gap:8px;margin-top:1rem;justify-content:flex-end;}
+</style>
+</head><body>
+
+<h1>🐔 Registro diario de producción</h1>
+
+<div class="toolbar">
+  <label style="font-size:13px;color:#666">Fecha:</label>
+  <input type="date" id="fecha">
+  <button class="btn btn-primary" onclick="guardar()">💾 Guardar</button>
+  <button class="btn" onclick="limpiarTodo()">Limpiar</button>
+  <button class="btn" onclick="abrirPDF()">📄 PDF</button>
+  <button class="btn" id="btn-instalar" style="display:none;background:#1d4ed8;color:#fff;border-color:#1d4ed8" onclick="instalarApp()">📲 Instalar app</button>
+</div>
+
+<div class="tabs">
+  <button class="tab-btn active" onclick="showTab('cadena',this)">Cadena</button>
+  <button class="tab-btn" onclick="showTab('vbe',this)">Vegalsa / Bandejas / Empleados</button>
+  <button class="tab-btn" onclick="showTab('carne',this)">Carne</button>
+  <button class="tab-btn" onclick="showTab('historial',this)">Historial</button>
+</div>
+
+<!-- ═══════════════ TAB CADENA ═══════════════ -->
+<div class="tab-panel active" id="tab-cadena">
+
+  <div class="sec-title">Parámetros de cadena</div>
+  <div class="grid3">
+    <div class="card"><label>Hora de inicio</label><input type="time" id="hora-inicio" oninput="calcularHoraFin();recalcPartido()"></div>
+    <div class="card"><label>Velocidad (pollos/hora)</label><input type="number" id="velocidad" min="1" placeholder="ej: 4000" oninput="calcularHoraFin();recalcPartido()"></div>
+    <div class="card"><label>Paradas (minutos totales)</label><input type="number" id="paradas" min="0" placeholder="0" oninput="calcularHoraFin()"></div>
+  </div>
+  <div style="margin-top:.5rem;">
+    <div class="res-card"><div class="rl">Hora de fin estimada</div><div class="rv" id="hora-fin">—</div><div class="rd" id="duracion-detalle"></div></div>
+  </div>
+
+  <div class="sec-title">Pollos del día</div>
+  <div class="table-wrap" style="max-width:320px"><table>
+    <thead><tr><th>Tipo</th><th>Cantidad</th></tr></thead>
+    <tbody>
+      <tr><td>Pollo amarillo</td><td class="tc"><input class="ni" type="number" id="p-amarillo" min="0" max="50000" placeholder="0" oninput="validarPollo(this)"><div class="err-msg" id="err-p-amarillo">Mín 100 — máx 50.000</div></td></tr>
+      <tr><td>Pollo blanco</td><td class="tc"><input class="ni" type="number" id="p-blanco" min="0" max="50000" placeholder="0" oninput="validarPollo(this)"><div class="err-msg" id="err-p-blanco">Mín 100 — máx 50.000</div></td></tr>
+      <tr><td>Pollo pío</td><td class="tc"><input class="ni" type="number" id="p-pio" min="0" max="50000" placeholder="0" oninput="validarPollo(this)"><div class="err-msg" id="err-p-pio">Mín 100 — máx 50.000</div></td></tr>
+    </tbody>
+    <tfoot><tr class="total-row"><td>Total</td><td class="tc" id="total-pollos">0</td></tr></tfoot>
+  </table></div>
+  <div class="hint">Rango por tipo: 100 — 50.000</div>
+
+  <div class="sec-title">Pollo partido por franja horaria</div>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Franja</th><th>Inicio</th><th>Fin</th><th>Min</th><th>Esperados</th><th>Partidos</th><th>Diferencia</th><th>%</th><th>Media/h</th><th></th></tr></thead>
+    <tbody id="tbody-partido"></tbody>
+    <tfoot><tr class="total-row">
+      <td colspan="4">Total del día</td>
+      <td class="tc" id="pp-esp-total">—</td>
+      <td class="tc" id="pp-val-total">0</td>
+      <td class="tc" id="pp-diff-total">—</td>
+      <td class="tc" id="pp-pct-total">—</td>
+      <td class="tc" id="pp-media-total">—</td>
+      <td></td>
+    </tr></tfoot>
+  </table></div>
+  <div style="margin-top:.5rem;"><button class="btn" onclick="addPartidoRow()">+ Agregar franja</button></div>
+</div>
+
+<!-- ═══════════════ TAB VBE ═══════════════ -->
+<div class="tab-panel" id="tab-vbe">
+
+  <div class="grid2">
+    <div>
+      <div class="sec-title">Bandejas</div>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Tipo</th><th>Cantidad</th></tr></thead>
+        <tbody>
+          <tr><td>Patas</td><td class="tc"><input class="ni" type="number" id="patas" min="0" placeholder="0" oninput="updateBandTotal()"></td></tr>
+          <tr><td>Muslos</td><td class="tc"><input class="ni" type="number" id="muslos" min="0" placeholder="0" oninput="updateBandTotal()"></td></tr>
+          <tr><td>Escalopa</td><td class="tc"><input class="ni" type="number" id="escalopa" min="0" placeholder="0" oninput="updateBandTotal()"></td></tr>
+          <tr><td>Hígados</td><td class="tc"><input class="ni" type="number" id="higados" min="0" placeholder="0" oninput="updateBandTotal()"></td></tr>
+          <tr><td>Mollejas</td><td class="tc"><input class="ni" type="number" id="mollejas" min="0" placeholder="0" oninput="updateBandTotal()"></td></tr>
+        </tbody>
+        <tfoot><tr class="total-row"><td>Total</td><td class="tc" id="total-bandejas">0</td></tr></tfoot>
+      </table></div>
+    </div>
+    <div>
+      <div class="sec-title">Granel Vegalsa</div>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Producto</th><th>Cantidad</th></tr></thead>
+        <tbody>
+          <tr><td>Pechuga AM</td><td class="tc"><input class="ni" type="number" id="vg-pechuga-am" min="0" placeholder="0"></td></tr>
+          <tr><td>Pechuga BL</td><td class="tc"><input class="ni" type="number" id="vg-pechuga-bl" min="0" placeholder="0"></td></tr>
+          <tr><td>Ala AM</td><td class="tc"><input class="ni" type="number" id="vg-ala-am" min="0" placeholder="0"></td></tr>
+          <tr><td>Ala BL</td><td class="tc"><input class="ni" type="number" id="vg-ala-bl" min="0" placeholder="0"></td></tr>
+          <tr><td>Cuarto AM</td><td class="tc"><input class="ni" type="number" id="vg-cuarto-am" min="0" placeholder="0"></td></tr>
+          <tr><td>Cuarto BL</td><td class="tc"><input class="ni" type="number" id="vg-cuarto-bl" min="0" placeholder="0"></td></tr>
+        </tbody>
+      </table></div>
+    </div>
+  </div>
+
+  <div class="sec-title">Empleados por puesto y franja</div>
+  <div class="table-wrap"><table>
+    <thead id="emp-thead"></thead>
+    <tbody id="emp-tbody"></tbody>
+    <tfoot id="emp-tfoot"></tfoot>
+  </table></div>
+  <div style="margin-top:.5rem;"><button class="btn" onclick="addEmpFranja()">+ Agregar franja</button></div>
+</div>
+
+<!-- ═══════════════ TAB CARNE ═══════════════ -->
+<div class="tab-panel" id="tab-carne">
+
+  <div class="sec-title">Carne — Hacer</div>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Franja</th><th>Inicio</th><th>Fin</th><th>Min</th><th>Kg hechos</th><th>Empleados</th><th>kg/h</th><th>kg/h/emp</th><th></th></tr></thead>
+    <tbody id="tbody-hacer"></tbody>
+    <tfoot><tr class="total-row"><td colspan="4">Total / Media</td><td class="tc" id="hacer-total-kg">0</td><td class="tc" id="hacer-avg-emp">—</td><td class="tc" id="hacer-media-global">—</td><td class="tc" id="hacer-media-emp">—</td><td></td></tr></tfoot>
+  </table></div>
+  <div style="margin-top:.5rem;"><button class="btn" onclick="addCarneRow('hacer')">+ Agregar franja</button></div>
+
+  <div class="sec-title" style="margin-top:1.5rem">Carne — Revisar</div>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Franja</th><th>Inicio</th><th>Fin</th><th>Min</th><th>Kg revisados</th><th>Empleados</th><th>kg/h</th><th>kg/h/emp</th><th></th></tr></thead>
+    <tbody id="tbody-revisar"></tbody>
+    <tfoot><tr class="total-row"><td colspan="4">Total / Media</td><td class="tc" id="revisar-total-kg">0</td><td class="tc" id="revisar-avg-emp">—</td><td class="tc" id="revisar-media-global">—</td><td class="tc" id="revisar-media-emp">—</td><td></td></tr></tfoot>
+  </table></div>
+  <div style="margin-top:.5rem;"><button class="btn" onclick="addCarneRow('revisar')">+ Agregar franja</button></div>
+</div>
+
+<!-- ═══════════════ TAB HISTORIAL ═══════════════ -->
+<div class="tab-panel" id="tab-historial">
+  <h3 style="font-size:14px;font-weight:600;margin-bottom:.75rem;">Historial <span class="badge" id="hist-count">0 días</span></h3>
+  <div id="hist-container"><p class="no-data">Aún no hay registros guardados.</p></div>
+</div>
+
+<!-- PDF MODAL -->
+<div class="pdf-modal" id="pdf-modal">
+  <div class="pdf-box">
+    <h3>📄 Exportar PDF</h3>
+    <p style="font-size:12px;color:#666;margin-bottom:.75rem;" id="pdf-subtitle">Seleccioná las secciones a incluir:</p>
+    <div class="pdf-check"><input type="checkbox" id="pdf-cadena" checked><label for="pdf-cadena">Cadena (pollos, parámetros, pollo partido)</label></div>
+    <div class="pdf-check"><input type="checkbox" id="pdf-vegalsa" checked><label for="pdf-vegalsa">Granel Vegalsa</label></div>
+    <div class="pdf-check"><input type="checkbox" id="pdf-bandejas" checked><label for="pdf-bandejas">Bandejas</label></div>
+    <div class="pdf-check"><input type="checkbox" id="pdf-carne" checked><label for="pdf-carne">Carne (Hacer + Revisar)</label></div>
+    <div class="pdf-check"><input type="checkbox" id="pdf-emp" checked><label for="pdf-emp">Empleados</label></div>
+    <div class="pdf-actions">
+      <button class="btn" onclick="cerrarPDF()">Cancelar</button>
+      <button class="btn btn-primary" onclick="generarPDF()">Generar PDF</button>
+    </div>
+  </div>
+</div>
+
+<script>
+// ── CONSTANTS ──────────────────────────────────────────────
+const LS_KEY='reg_v5';
+const DEFAULT_FRANJAS=[['16:00','17:00'],['17:00','18:00'],['18:00','19:00'],['19:00','20:00'],['20:00','21:00'],['21:00','22:00'],['22:00','23:00']];
+const BANDEJAS_IDS=['patas','muslos','escalopa','higados','mollejas'];
+const BANDEJAS_L=['Patas','Muslos','Escalopa','Hígados','Mollejas'];
+const POLLOS_IDS=['p-amarillo','p-blanco','p-pio'];
+const POLLOS_L=['Pollo amarillo','Pollo blanco','Pollo pío'];
+const VEGALSA_IDS=['vg-pechuga-am','vg-pechuga-bl','vg-ala-am','vg-ala-bl','vg-cuarto-am','vg-cuarto-bl'];
+const VEGALSA_L=['Pechuga AM','Pechuga BL','Ala AM','Ala BL','Cuarto AM','Cuarto BL'];
+const PUESTOS=['Etiquetado','Ulma','Vacío','Carne','Revisar','Mein','Stork','Rodilleras','Cuarto','Ala','Pechuga','Saneado pechuga','Fileteado','Saneado fdo','Solomillo','Especiales','Alcampo','Lidl'];
+
+// ── STORAGE ────────────────────────────────────────────────
+function loadHistory(){try{return JSON.parse(localStorage.getItem(LS_KEY)||'[]');}catch(e){return[];}}
+function saveHistory(h){try{localStorage.setItem(LS_KEY,JSON.stringify(h));}catch(e){}}
+function getEntry(fecha){const h=loadHistory();return JSON.parse(JSON.stringify(h.find(e=>e.fecha===fecha)||{fecha}));}
+function saveEntry(entry){const h=loadHistory();const i=h.findIndex(e=>e.fecha===entry.fecha);if(i>=0)h[i]=entry;else h.push(entry);h.sort((a,b)=>b.fecha.localeCompare(a.fecha));saveHistory(h);}
+function hasPdfBeenGenerated(fecha){const e=getEntry(fecha);return!!e._pdfGenerated;}
+function markPdfGenerated(fecha){const e=getEntry(fecha);e._pdfGenerated=true;saveEntry(e);}
+
+// ── UTILS ──────────────────────────────────────────────────
+function timeToMin(t){if(!t)return 0;const[h,m]=t.split(':').map(Number);return h*60+m;}
+function fmt(str){const[y,m,d]=str.split('-');return d+'/'+m+'/'+y;}
+function showTab(name,btn){
+  document.querySelectorAll('.tab-panel').forEach(p=>p.classList.remove('active'));
+  document.querySelectorAll('.tab-btn').forEach(b=>b.classList.remove('active'));
+  document.getElementById('tab-'+name).classList.add('active');
+  btn.classList.add('active');
+}
+
+// ── CADENA ─────────────────────────────────────────────────
+function validarPollo(input){
+  const val=parseInt(input.value);const err=document.getElementById('err-'+input.id);
+  const empty=!input.value||val===0;
+  if(!empty&&(val<100||val>50000)){input.classList.add('input-error');err.style.display='block';}
+  else{input.classList.remove('input-error');err.style.display='none';}
+  document.getElementById('total-pollos').textContent=POLLOS_IDS.reduce((s,id)=>s+(parseInt(document.getElementById(id).value)||0),0);
+  calcularHoraFin();recalcPartido();
+}
+function calcularHoraFin(){
+  const ini=document.getElementById('hora-inicio').value;
+  const vel=parseInt(document.getElementById('velocidad').value)||0;
+  const par=parseInt(document.getElementById('paradas').value)||0;
+  const tp=POLLOS_IDS.reduce((s,id)=>s+(parseInt(document.getElementById(id).value)||0),0);
+  const el=document.getElementById('hora-fin'),det=document.getElementById('duracion-detalle');
+  if(!ini||vel<=0||tp<=0){el.textContent='—';det.textContent='';return;}
+  const minP=(tp/vel)*60;const minT=minP+par;
+  const[h,m]=ini.split(':').map(Number);const fm=h*60+m+minT;
+  el.textContent=String(Math.floor(fm/60)%24).padStart(2,'0')+':'+String(Math.round(fm%60)).padStart(2,'0');
+  det.textContent='Producción: '+Math.floor(minP/60)+'h '+Math.round(minP%60)+'min + '+par+'min paradas';
+}
+
+// ── POLLO PARTIDO ──────────────────────────────────────────
+let partidoRowCount=0;
+function buildPartido(rows){
+  document.getElementById('tbody-partido').innerHTML='';partidoRowCount=0;
+  const src=rows||DEFAULT_FRANJAS.map(f=>({ini:f[0],fin:f[1],val:0}));
+  src.forEach(r=>addPartidoRowWith(r.ini,r.fin,r.val));
+}
+function addPartidoRow(){
+  let ini='',fin='';
+  if(partidoRowCount>0){const lf=document.getElementById('pp-fin-'+(partidoRowCount-1)).value;if(lf){const[h,m]=lf.split(':').map(Number);ini=lf;fin=String(h+1).padStart(2,'0')+':'+String(m).padStart(2,'0');}}
+  addPartidoRowWith(ini,fin,0);
+}
+function addPartidoRowWith(ini,fin,val){
+  const i=partidoRowCount++;
+  const tr=document.createElement('tr');tr.id='pp-row-'+i;
+  tr.innerHTML=`<td style="white-space:nowrap;font-size:11px;color:#666" id="pp-label-${i}">${ini&&fin?ini+'–'+fin:'—'}</td>
+    <td><input class="ni ni-time" type="time" id="pp-ini-${i}" value="${ini}" oninput="calcRowPartido(${i})"></td>
+    <td><input class="ni ni-time" type="time" id="pp-fin-${i}" value="${fin}" oninput="calcRowPartido(${i})"></td>
+    <td class="tc" id="pp-min-${i}" style="color:#666">0</td>
+    <td class="tc" id="pp-esp-${i}">—</td>
+    <td><input class="ni ni-sm" type="number" id="pp-val-${i}" min="0" placeholder="0" value="${val||''}" oninput="calcRowPartido(${i})"></td>
+    <td class="tc" id="pp-diff-${i}">—</td>
+    <td class="tc" id="pp-pct-${i}">—</td>
+    <td class="tc media-info" id="pp-media-${i}">—</td>
+    <td><button class="del-btn" onclick="delPartidoRow(${i})">✕</button></td>`;
+  document.getElementById('tbody-partido').appendChild(tr);calcRowPartido(i);
+}
+function delPartidoRow(i){const r=document.getElementById('pp-row-'+i);if(r)r.remove();calcPartidoTotal();}
+function calcRowPartido(i){
+  const ini=document.getElementById('pp-ini-'+i).value;
+  const fin=document.getElementById('pp-fin-'+i).value;
+  const lbl=document.getElementById('pp-label-'+i);if(lbl)lbl.textContent=ini&&fin?ini+'–'+fin:'—';
+  const val=parseInt(document.getElementById('pp-val-'+i).value)||0;
+  const vel=parseInt(document.getElementById('velocidad').value)||0;
+  const mins=ini&&fin?Math.max(0,timeToMin(fin)-timeToMin(ini)):0;
+  document.getElementById('pp-min-'+i).textContent=mins;
+  const esp=vel>0&&mins>0?Math.round(vel*(mins/60)):null;
+  document.getElementById('pp-esp-'+i).textContent=esp!==null?esp:'—';
+  const de=document.getElementById('pp-diff-'+i),pe=document.getElementById('pp-pct-'+i);
+  if(esp!==null&&val>0){const d=val-esp;de.textContent=(d>=0?'+':'')+d;de.className='tc '+(d>=0?'gain':'loss');const p=(d/esp*100).toFixed(1);pe.textContent=(d>=0?'+':'')+p+'%';pe.className='tc '+(d>=0?'gain':'loss');}
+  else{de.textContent='—';de.className='tc neutral';pe.textContent='—';pe.className='tc neutral';}
+  document.getElementById('pp-media-'+i).textContent=mins>0&&val>0?Math.round(val/(mins/60))+'/h':'—';
+  calcPartidoTotal();
+}
+function recalcPartido(){for(let i=0;i<partidoRowCount;i++){const r=document.getElementById('pp-row-'+i);if(r)calcRowPartido(i);}}
+function calcPartidoTotal(){
+  const vel=parseInt(document.getElementById('velocidad').value)||0;
+  let tv=0,te=0,tm=0,hasE=false;
+  for(let i=0;i<partidoRowCount;i++){
+    const row=document.getElementById('pp-row-'+i);if(!row)continue;
+    const val=parseInt(document.getElementById('pp-val-'+i).value)||0;
+    const mins=parseInt(document.getElementById('pp-min-'+i).textContent)||0;
+    tv+=val;tm+=mins;if(vel>0&&mins>0){te+=Math.round(vel*(mins/60));hasE=true;}
+  }
+  document.getElementById('pp-val-total').textContent=tv;
+  document.getElementById('pp-esp-total').textContent=hasE?te:'—';
+  const de=document.getElementById('pp-diff-total'),pe=document.getElementById('pp-pct-total');
+  if(hasE&&tv>0){const d=tv-te;de.textContent=(d>=0?'+':'')+d;de.className='tc '+(d>=0?'gain':'loss');const p=(d/te*100).toFixed(1);pe.textContent=(d>=0?'+':'')+p+'%';pe.className='tc '+(d>=0?'gain':'loss');}
+  else{de.textContent='—';de.className='tc';pe.textContent='—';pe.className='tc';}
+  document.getElementById('pp-media-total').textContent=tm>0&&tv>0?Math.round(tv/(tm/60))+'/h':'—';
+}
+
+// ── BANDEJAS ───────────────────────────────────────────────
+function updateBandTotal(){
+  document.getElementById('total-bandejas').textContent=BANDEJAS_IDS.reduce((s,id)=>s+(parseInt(document.getElementById(id).value)||0),0);
+}
+
+// ── EMPLEADOS ──────────────────────────────────────────────
+let empFranjas=[];
+function buildEmpTable(){
+  const thead=document.getElementById('emp-thead'),tbody=document.getElementById('emp-tbody'),tfoot=document.getElementById('emp-tfoot');
+  if(empFranjas.length===0){
+    thead.innerHTML='<tr><th>Puesto</th><th style="color:#9ca3af;font-weight:400;font-size:11px">Agregá una franja con el botón ↓</th></tr>';
+    tbody.innerHTML='';tfoot.innerHTML='';return;
+  }
+  let hrow='<tr><th>Puesto</th>';
+  empFranjas.forEach((f,j)=>hrow+=`<th style="min-width:130px"><div style="display:flex;align-items:center;gap:3px;justify-content:center;flex-wrap:wrap"><input class="ni ni-time" type="time" value="${f[0]}" oninput="updateEmpFranja(${j},0,this.value)"><span style="color:#aaa">–</span><input class="ni ni-time" type="time" value="${f[1]}" oninput="updateEmpFranja(${j},1,this.value)"><button class="del-btn" onclick="delEmpFranja(${j})">✕</button></div><div style="font-size:10px;color:#9ca3af;margin-top:2px">${f[0]&&f[1]?f[0]+'–'+f[1]:''}</div></th>`);
+  thead.innerHTML=hrow+'<th>Total</th></tr>';
+  tbody.innerHTML='';
+  PUESTOS.forEach((p,i)=>{
+    let row='<tr><td>'+p+'</td>';
+    empFranjas.forEach((f,j)=>row+=`<td class="tc"><input class="ni ni-sm" type="number" id="emp-${i}-${j}" min="0" placeholder="0" oninput="updateEmpTotals()"></td>`);
+    tbody.innerHTML+=row+`<td class="tc" id="emp-row-total-${i}" style="font-weight:700">0</td></tr>`;
+  });
+  let frow='<tr class="total-row"><td>Total</td>';
+  empFranjas.forEach((f,j)=>frow+=`<td class="tc" id="emp-col-total-${j}">0</td>`);
+  tfoot.innerHTML=frow+`<td class="tc" id="emp-grand-total">0</td></tr>`;
+}
+function updateEmpFranja(j,pos,val){
+  const saved=PUESTOS.map((p,i)=>empFranjas.map((f,jj)=>{const el=document.getElementById('emp-'+i+'-'+jj);return el?el.value:'';}));
+  empFranjas[j][pos]=val;buildEmpTable();
+  PUESTOS.forEach((p,i)=>saved[i].forEach((v,jj)=>{const el=document.getElementById('emp-'+i+'-'+jj);if(el)el.value=v;}));
+  updateEmpTotals();
+}
+function updateEmpTotals(){
+  if(!empFranjas.length)return;
+  let grand=0;
+  PUESTOS.forEach((p,i)=>{let s=0;empFranjas.forEach((f,j)=>{const el=document.getElementById('emp-'+i+'-'+j);s+=(parseInt(el&&el.value)||0);});const rt=document.getElementById('emp-row-total-'+i);if(rt)rt.textContent=s;grand+=s;});
+  empFranjas.forEach((f,j)=>{let s=0;PUESTOS.forEach((p,i)=>{const el=document.getElementById('emp-'+i+'-'+j);s+=(parseInt(el&&el.value)||0);});const ct=document.getElementById('emp-col-total-'+j);if(ct)ct.textContent=s;});
+  const gt=document.getElementById('emp-grand-total');if(gt)gt.textContent=grand;
+}
+function addEmpFranja(){
+  const saved=PUESTOS.map((p,i)=>empFranjas.map((f,j)=>{const el=document.getElementById('emp-'+i+'-'+j);return el?el.value:'';}));
+  empFranjas.push(['','']);buildEmpTable();
+  PUESTOS.forEach((p,i)=>saved[i].forEach((v,j)=>{const el=document.getElementById('emp-'+i+'-'+j);if(el)el.value=v;}));
+  updateEmpTotals();
+}
+function delEmpFranja(j){
+  const saved=PUESTOS.map((p,i)=>empFranjas.map((f,jj)=>{const el=document.getElementById('emp-'+i+'-'+jj);return el?el.value:'';}));
+  empFranjas.splice(j,1);
+  const sf=saved.map(row=>row.filter((v,jj)=>jj!==j));
+  buildEmpTable();
+  PUESTOS.forEach((p,i)=>sf[i].forEach((v,jj)=>{const el=document.getElementById('emp-'+i+'-'+jj);if(el)el.value=v;}));
+  updateEmpTotals();
+}
+
+// ── CARNE ──────────────────────────────────────────────────
+let carneRowCount={hacer:0,revisar:0};
+function buildFranjas(prefix,rows){
+  document.getElementById('tbody-'+prefix).innerHTML='';carneRowCount[prefix]=0;
+  const src=rows||DEFAULT_FRANJAS.map(f=>({ini:f[0],fin:f[1],kg:0,emp:0}));
+  src.forEach(r=>addCarneRowWith(prefix,r.ini,r.fin,r.kg,r.emp));
+}
+function addCarneRow(prefix){
+  const c=carneRowCount[prefix];let ini='',fin='';
+  if(c>0){const lf=document.getElementById(prefix+'-fin-'+(c-1)).value;if(lf){const[h,m]=lf.split(':').map(Number);ini=lf;fin=String(h+1).padStart(2,'0')+':'+String(m).padStart(2,'0');}}
+  addCarneRowWith(prefix,ini,fin,0,0);
+}
+function addCarneRowWith(prefix,ini,fin,kg,emp){
+  const i=carneRowCount[prefix]++;
+  const mins=ini&&fin?Math.max(0,timeToMin(fin)-timeToMin(ini)):0;
+  const tr=document.createElement('tr');tr.id=prefix+'-row-'+i;
+  tr.innerHTML=`<td style="white-space:nowrap;font-size:11px;color:#666" id="${prefix}-label-${i}">${ini&&fin?ini+'–'+fin:'—'}</td>
+    <td><input class="ni ni-time" type="time" id="${prefix}-ini-${i}" value="${ini}" oninput="calcRowCarne('${prefix}',${i})"></td>
+    <td><input class="ni ni-time" type="time" id="${prefix}-fin-${i}" value="${fin}" oninput="calcRowCarne('${prefix}',${i})"></td>
+    <td class="tc" id="${prefix}-min-${i}" style="color:#666">${mins}</td>
+    <td><input class="ni ni-sm" type="number" id="${prefix}-kg-${i}" min="0" placeholder="0" value="${kg||''}" oninput="calcRowCarne('${prefix}',${i})"></td>
+    <td><input class="ni ni-sm" type="number" id="${prefix}-emp-${i}" min="0" placeholder="0" value="${emp||''}" oninput="calcRowCarne('${prefix}',${i})"></td>
+    <td class="tc media-info" id="${prefix}-kph-${i}">—</td>
+    <td class="tc" style="color:#16a34a;font-size:11px;font-weight:600" id="${prefix}-kphe-${i}">—</td>
+    <td><button class="del-btn" onclick="delCarneRow('${prefix}',${i})">✕</button></td>`;
+  document.getElementById('tbody-'+prefix).appendChild(tr);calcRowCarne(prefix,i);
+}
+function delCarneRow(prefix,i){const r=document.getElementById(prefix+'-row-'+i);if(r)r.remove();updateCarneTotal(prefix);}
+function calcRowCarne(prefix,i){
+  const ini=document.getElementById(prefix+'-ini-'+i).value;
+  const fin=document.getElementById(prefix+'-fin-'+i).value;
+  const lbl=document.getElementById(prefix+'-label-'+i);if(lbl)lbl.textContent=ini&&fin?ini+'–'+fin:'—';
+  const kg=parseFloat(document.getElementById(prefix+'-kg-'+i).value)||0;
+  const emp=parseInt(document.getElementById(prefix+'-emp-'+i).value)||0;
+  const mins=ini&&fin?Math.max(0,timeToMin(fin)-timeToMin(ini)):0;
+  document.getElementById(prefix+'-min-'+i).textContent=mins;
+  if(mins>0&&kg>0){const kph=kg/(mins/60);document.getElementById(prefix+'-kph-'+i).textContent=kph.toFixed(1)+' kg/h';document.getElementById(prefix+'-kphe-'+i).textContent=emp>0?(kph/emp).toFixed(2):'—';}
+  else{document.getElementById(prefix+'-kph-'+i).textContent='—';document.getElementById(prefix+'-kphe-'+i).textContent='—';}
+  updateCarneTotal(prefix);
+}
+function updateCarneTotal(prefix){
+  let tKg=0,tMin=0,eSum=0,eCnt=0;
+  for(let i=0;i<carneRowCount[prefix];i++){
+    const row=document.getElementById(prefix+'-row-'+i);if(!row)continue;
+    const kg=parseFloat(document.getElementById(prefix+'-kg-'+i).value)||0;
+    const emp=parseInt(document.getElementById(prefix+'-emp-'+i).value)||0;
+    const mins=parseInt(document.getElementById(prefix+'-min-'+i).textContent)||0;
+    tKg+=kg;if(kg>0&&mins>0)tMin+=mins;if(emp>0){eSum+=emp;eCnt++;}
+  }
+  document.getElementById(prefix+'-total-kg').textContent=tKg.toFixed(1);
+  document.getElementById(prefix+'-avg-emp').textContent=eCnt>0?(eSum/eCnt).toFixed(1):'—';
+  if(tMin>0&&tKg>0){const g=tKg/(tMin/60);document.getElementById(prefix+'-media-global').textContent=g.toFixed(1)+' kg/h';document.getElementById(prefix+'-media-emp').textContent=eCnt>0?(g/(eSum/eCnt)).toFixed(2)+' kg/h/emp':'—';}
+  else{document.getElementById(prefix+'-media-global').textContent='—';document.getElementById(prefix+'-media-emp').textContent='—';}
+}
+
+// ── GUARDAR / CARGAR ───────────────────────────────────────
+function getCarneData(prefix){
+  const rows=[];
+  for(let i=0;i<carneRowCount[prefix];i++){const row=document.getElementById(prefix+'-row-'+i);if(!row)continue;rows.push({ini:document.getElementById(prefix+'-ini-'+i).value,fin:document.getElementById(prefix+'-fin-'+i).value,kg:parseFloat(document.getElementById(prefix+'-kg-'+i).value)||0,emp:parseInt(document.getElementById(prefix+'-emp-'+i).value)||0});}
+  return rows;
+}
+function getPartidoData(){
+  const rows=[];for(let i=0;i<partidoRowCount;i++){const row=document.getElementById('pp-row-'+i);if(!row)continue;rows.push({ini:document.getElementById('pp-ini-'+i).value,fin:document.getElementById('pp-fin-'+i).value,val:parseInt(document.getElementById('pp-val-'+i).value)||0});}
+  return rows;
+}
+
+function guardar(){
+  const fecha=document.getElementById('fecha').value;if(!fecha){alert('Seleccioná una fecha');return;}
+  const entry=getEntry(fecha);
+  POLLOS_IDS.forEach(id=>entry[id]=parseInt(document.getElementById(id).value)||0);
+  entry.total_pollos=POLLOS_IDS.reduce((s,id)=>s+entry[id],0);
+  BANDEJAS_IDS.forEach(id=>entry[id]=parseInt(document.getElementById(id).value)||0);
+  entry.total_bandejas=BANDEJAS_IDS.reduce((s,id)=>s+entry[id],0);
+  VEGALSA_IDS.forEach(id=>entry[id]=parseInt(document.getElementById(id).value)||0);
+  entry.velocidad=parseInt(document.getElementById('velocidad').value)||0;
+  entry.hora_inicio=document.getElementById('hora-inicio').value;
+  entry.paradas=parseInt(document.getElementById('paradas').value)||0;
+  entry.hora_fin=document.getElementById('hora-fin').textContent;
+  entry.partido=getPartidoData();
+  entry.hacer=getCarneData('hacer');
+  entry.revisar=getCarneData('revisar');
+  entry.empFranjas=empFranjas.map(f=>[...f]);
+  entry.empleados=PUESTOS.map((p,i)=>({puesto:p,franjas:empFranjas.map((f,j)=>parseInt(document.getElementById('emp-'+i+'-'+j)&&document.getElementById('emp-'+i+'-'+j).value)||0)}));
+  entry.total_emp=empFranjas.length>0?(parseInt(document.getElementById('emp-grand-total').textContent)||0):0;
+  saveEntry(entry);
+  renderHistory();
+  alert('✓ Guardado');
+}
+
+function cargarDia(fecha){
+  const e=getEntry(fecha);if(!e.hora_fin&&!e.total_pollos&&!e.hacer)return;
+  document.getElementById('fecha').value=e.fecha;
+  POLLOS_IDS.forEach(id=>{document.getElementById(id).value=e[id]||'';document.getElementById(id).classList.remove('input-error');document.getElementById('err-'+id).style.display='none';});
+  BANDEJAS_IDS.forEach(id=>document.getElementById(id).value=e[id]||'');
+  VEGALSA_IDS.forEach(id=>document.getElementById(id).value=e[id]||'');
+  document.getElementById('velocidad').value=e.velocidad||'';
+  document.getElementById('hora-inicio').value=e.hora_inicio||'';
+  document.getElementById('paradas').value=e.paradas||'';
+  buildPartido(e.partido||null);
+  if(e.partido)e.partido.forEach((r,i)=>{const el=document.getElementById('pp-val-'+i);if(el){el.value=r.val||'';calcRowPartido(i);}});
+  buildFranjas('hacer',e.hacer||null);
+  buildFranjas('revisar',e.revisar||null);
+  if(e.empFranjas){empFranjas=e.empFranjas.map(f=>[...f]);buildEmpTable();if(e.empleados)e.empleados.forEach((emp,i)=>{if(emp.franjas)emp.franjas.forEach((v,j)=>{const el=document.getElementById('emp-'+i+'-'+j);if(el)el.value=v||'';});});updateEmpTotals();}
+  updateBandTotal();calcularHoraFin();
+  document.getElementById('total-pollos').textContent=POLLOS_IDS.reduce((s,id)=>s+(parseInt(document.getElementById(id).value)||0),0);
+  showTab('cadena',document.querySelector('.tab-btn'));
+}
+
+function limpiarTodo(){
+  [...POLLOS_IDS,...BANDEJAS_IDS,...VEGALSA_IDS].forEach(id=>{const el=document.getElementById(id);if(el)el.value='';});
+  POLLOS_IDS.forEach(id=>{document.getElementById(id).classList.remove('input-error');document.getElementById('err-'+id).style.display='none';});
+  ['velocidad','hora-inicio','paradas'].forEach(id=>document.getElementById(id).value='');
+  document.getElementById('hora-fin').textContent='—';document.getElementById('duracion-detalle').textContent='';
+  buildPartido();buildFranjas('hacer');buildFranjas('revisar');
+  empFranjas=[];buildEmpTable();updateBandTotal();
+  document.getElementById('total-pollos').textContent=0;
+}
+
+function eliminarDia(fecha){
+  if(!confirm('¿Eliminar el registro de '+fmt(fecha)+'?'))return;
+  const h=loadHistory().filter(e=>e.fecha!==fecha);saveHistory(h);renderHistory();
+}
+
+// ── HISTORIAL ──────────────────────────────────────────────
+function renderHistory(){
+  const history=loadHistory();
+  document.getElementById('hist-count').textContent=history.length+(history.length===1?' día':' días');
+  const c=document.getElementById('hist-container');
+  if(!history.length){c.innerHTML='<p class="no-data">Aún no hay registros guardados.</p>';return;}
+  let html='<div style="overflow-x:auto;border:1px solid #e5e5e5;border-radius:8px;background:#fff"><table class="ht"><thead><tr><th>Fecha</th><th>Pollos</th><th>Vel.</th><th>Fin cadena</th><th>Hacer kg</th><th>Revisar kg</th><th>Emp.</th><th></th></tr></thead><tbody>';
+  history.forEach(e=>{
+    const hKg=e.hacer?e.hacer.reduce((s,f)=>s+(f.kg||0),0).toFixed(1):'—';
+    const rKg=e.revisar?e.revisar.reduce((s,f)=>s+(f.kg||0),0).toFixed(1):'—';
+    html+=`<tr><td style="cursor:pointer;color:#1d4ed8;font-weight:600" onclick="cargarDia('${e.fecha}')">${fmt(e.fecha)}</td><td>${e.total_pollos||0}</td><td>${e.velocidad||'—'}</td><td style="color:#1d4ed8;font-weight:600">${e.hora_fin||'—'}</td><td>${hKg}</td><td>${rKg}</td><td>${e.total_emp||0}</td><td><button class="del-btn" onclick="eliminarDia('${e.fecha}')">🗑</button></td></tr>`;
+  });
+  c.innerHTML=html+'</tbody></table></div>';
+}
+
+// ── PDF ────────────────────────────────────────────────────
+function abrirPDF(){
+  const fecha=document.getElementById('fecha').value;
+  const isFirst=fecha&&!hasPdfBeenGenerated(fecha);
+  const sub=document.getElementById('pdf-subtitle');
+  if(isFirst){
+    ['pdf-cadena','pdf-vegalsa','pdf-bandejas','pdf-carne','pdf-emp'].forEach(id=>document.getElementById(id).checked=true);
+    sub.textContent='Primer PDF del día — todas las secciones incluidas. Podés desmarcar si querés.';
+  } else {
+    sub.textContent='Seleccioná las secciones a incluir:';
+  }
+  document.getElementById('pdf-modal').classList.add('open');
+}
+function cerrarPDF(){document.getElementById('pdf-modal').classList.remove('open');}
+
+function generarPDF(){
+  const fecha=document.getElementById('fecha').value;
+  const inc={cadena:document.getElementById('pdf-cadena').checked,vegalsa:document.getElementById('pdf-vegalsa').checked,bandejas:document.getElementById('pdf-bandejas').checked,carne:document.getElementById('pdf-carne').checked,emp:document.getElementById('pdf-emp').checked};
+  cerrarPDF();
+  if(fecha)markPdfGenerated(fecha);
+  const vel=parseInt(document.getElementById('velocidad').value)||0;
+
+  let html=`<html><head><meta charset="utf-8"><style>body{font-family:Arial,sans-serif;font-size:11px;color:#111;padding:16px;}h1{font-size:15px;font-weight:bold;margin-bottom:3px;}h2{font-size:12px;font-weight:bold;margin:14px 0 5px;padding-bottom:3px;border-bottom:1px solid #ccc;text-transform:uppercase;letter-spacing:.04em;color:#444;}table{width:100%;border-collapse:collapse;margin-bottom:10px;}th{background:#f0f0f0;padding:4px 7px;text-align:left;border:1px solid #ddd;font-weight:bold;font-size:10px;}td{padding:3px 7px;border:1px solid #e5e5e5;font-size:11px;}.tc{text-align:center;}.gain{color:#16a34a;font-weight:bold;}.loss{color:#dc2626;font-weight:bold;}.total-row{background:#f5f5f5;font-weight:bold;}.meta{font-size:10px;color:#888;margin-bottom:14px;}@media print{body{padding:8px;}}</style></head><body>`;
+  html+=`<h1>Registro diario de producción</h1><div class="meta">Fecha: ${fmt(fecha)} &nbsp;|&nbsp; Generado: ${new Date().toLocaleTimeString('es-ES',{hour:'2-digit',minute:'2-digit'})}</div>`;
+
+  if(inc.cadena){
+    html+='<h2>Pollos del día</h2><table><tr><th>Tipo</th><th class="tc">Cantidad</th></tr>';
+    POLLOS_IDS.forEach((id,i)=>html+=`<tr><td>${POLLOS_L[i]}</td><td class="tc">${document.getElementById(id).value||0}</td></tr>`);
+    html+=`<tr class="total-row"><td>Total</td><td class="tc">${document.getElementById('total-pollos').textContent}</td></tr></table>`;
+    html+=`<h2>Cadena</h2><table><tr><th>Inicio</th><th>Velocidad</th><th>Paradas</th><th>Fin estimado</th></tr><tr><td>${document.getElementById('hora-inicio').value||'—'}</td><td>${vel||'—'} p/h</td><td>${document.getElementById('paradas').value||0} min</td><td><b>${document.getElementById('hora-fin').textContent}</b></td></tr></table>`;
+    html+='<h2>Pollo partido por franja</h2><table><tr><th>Franja</th><th class="tc">Esperados</th><th class="tc">Partidos</th><th class="tc">Dif.</th><th class="tc">%</th><th class="tc">Media/h</th></tr>';
+    let tv=0,te=0;
+    for(let i=0;i<partidoRowCount;i++){
+      const row=document.getElementById('pp-row-'+i);if(!row)continue;
+      const val=parseInt(document.getElementById('pp-val-'+i).value)||0;
+      const mins=parseInt(document.getElementById('pp-min-'+i).textContent)||0;
+      const esp=vel>0&&mins>0?Math.round(vel*(mins/60)):null;
+      const ini=document.getElementById('pp-ini-'+i).value,fin=document.getElementById('pp-fin-'+i).value;
+      tv+=val;if(esp)te+=esp;
+      const d=esp!==null&&val>0?val-esp:null;
+      const pct=d!==null&&esp>0?(d/esp*100).toFixed(1):null;
+      html+=`<tr><td>${ini}–${fin}</td><td class="tc">${esp!==null?esp:'—'}</td><td class="tc">${val||'—'}</td><td class="tc">${d!==null?`<span class="${d>=0?'gain':'loss'}">${d>=0?'+':''}${d}</span>`:'—'}</td><td class="tc">${pct!==null?`<span class="${d>=0?'gain':'loss'}">${d>=0?'+':''}${pct}%</span>`:'—'}</td><td class="tc">${mins>0&&val>0?Math.round(val/(mins/60))+'/h':'—'}</td></tr>`;
+    }
+    const totD=te>0?tv-te:null;
+    html+=`<tr class="total-row"><td>Total</td><td class="tc">${te||'—'}</td><td class="tc">${tv}</td><td class="tc">${totD!==null?`<span class="${totD>=0?'gain':'loss'}">${totD>=0?'+':''}${totD}</span>`:'—'}</td><td class="tc">—</td><td class="tc">—</td></tr></table>`;
+  }
+
+  if(inc.bandejas){
+    html+='<h2>Bandejas</h2><table><tr><th>Tipo</th><th class="tc">Cantidad</th></tr>';
+    BANDEJAS_IDS.forEach((id,i)=>html+=`<tr><td>${BANDEJAS_L[i]}</td><td class="tc">${document.getElementById(id).value||0}</td></tr>`);
+    html+=`<tr class="total-row"><td>Total</td><td class="tc">${document.getElementById('total-bandejas').textContent}</td></tr></table>`;
+  }
+
+  if(inc.vegalsa){
+    html+='<h2>Granel Vegalsa</h2><table><tr><th>Producto</th><th class="tc">Cantidad</th></tr>';
+    VEGALSA_IDS.forEach((id,i)=>html+=`<tr><td>${VEGALSA_L[i]}</td><td class="tc">${document.getElementById(id).value||0}</td></tr>`);
+    html+='</table>';
+  }
+
+  if(inc.carne){
+    ['hacer','revisar'].forEach(prefix=>{
+      const tit=prefix==='hacer'?'Carne — Hacer':'Carne — Revisar';
+      html+=`<h2>${tit}</h2><table><tr><th>Franja</th><th class="tc">Min</th><th class="tc">Kg</th><th class="tc">Emp.</th><th class="tc">kg/h</th><th class="tc">kg/h/emp</th></tr>`;
+      let tKg=0,tMin=0,eSum=0,eCnt=0;
+      for(let i=0;i<carneRowCount[prefix];i++){
+        const row=document.getElementById(prefix+'-row-'+i);if(!row)continue;
+        const kg=parseFloat(document.getElementById(prefix+'-kg-'+i).value)||0;
+        const emp=parseInt(document.getElementById(prefix+'-emp-'+i).value)||0;
+        const mins=parseInt(document.getElementById(prefix+'-min-'+i).textContent)||0;
+        const ini=document.getElementById(prefix+'-ini-'+i).value,fin=document.getElementById(prefix+'-fin-'+i).value;
+        tKg+=kg;if(kg>0&&mins>0)tMin+=mins;if(emp>0){eSum+=emp;eCnt++;}
+        html+=`<tr><td>${ini}–${fin}</td><td class="tc">${mins}</td><td class="tc">${kg||'—'}</td><td class="tc">${emp||'—'}</td><td class="tc">${mins>0&&kg>0?(kg/(mins/60)).toFixed(1):'—'}</td><td class="tc">${mins>0&&kg>0&&emp>0?((kg/(mins/60))/emp).toFixed(2):'—'}</td></tr>`;
+      }
+      const gkph=tMin>0&&tKg>0?(tKg/(tMin/60)).toFixed(1):'—';
+      html+=`<tr class="total-row"><td>Total</td><td class="tc">—</td><td class="tc">${tKg.toFixed(1)}</td><td class="tc">${eCnt>0?(eSum/eCnt).toFixed(1):'—'}</td><td class="tc">${gkph}</td><td class="tc">${tMin>0&&tKg>0&&eCnt>0?((tKg/(tMin/60))/(eSum/eCnt)).toFixed(2):'—'}</td></tr></table>`;
+    });
+  }
+
+  if(inc.emp&&empFranjas.length>0){
+    html+='<h2>Empleados por puesto y franja</h2><table><tr><th>Puesto</th>';
+    empFranjas.forEach(f=>html+=`<th class="tc">${f[0]||''}–${f[1]||''}</th>`);
+    html+='<th class="tc">Total</th></tr>';
+    PUESTOS.forEach((p,i)=>{
+      html+=`<tr><td>${p}</td>`;let rs=0;
+      empFranjas.forEach((f,j)=>{const el=document.getElementById('emp-'+i+'-'+j);const v=parseInt(el&&el.value)||0;rs+=v;html+=`<td class="tc">${v||'—'}</td>`;});
+      html+=`<td class="tc" style="font-weight:bold">${rs||'—'}</td></tr>`;
+    });
+    html+='<tr class="total-row"><td>Total</td>';
+    empFranjas.forEach((f,j)=>{const ct=document.getElementById('emp-col-total-'+j);html+=`<td class="tc">${ct?ct.textContent:'0'}</td>`;});
+    const gt=document.getElementById('emp-grand-total');
+    html+=`<td class="tc">${gt?gt.textContent:'0'}</td></tr></table>`;
+  }
+
+  html+='<script>window.onload=function(){window.print();}<\/script></body></html>';
+  const w=window.open('','_blank','width=820,height=900');
+  w.document.write(html);w.document.close();
+}
+
+// ── INIT ───────────────────────────────────────────────────
+document.getElementById('fecha').value=new Date().toISOString().slice(0,10);
+buildPartido();
+buildFranjas('hacer');
+buildFranjas('revisar');
+buildEmpTable();
+renderHistory();
+
+// Pre-load today if saved
+(function(){
+  const fecha=document.getElementById('fecha').value;
+  const e=getEntry(fecha);
+  if(e.total_pollos||e.hora_inicio||e.hacer){cargarDia(fecha);}
+// ── PWA INSTALL PROMPT ─────────────────────────────────────
+let deferredPrompt=null;
+window.addEventListener('beforeinstallprompt',e=>{
+  e.preventDefault();deferredPrompt=e;
+  document.getElementById('btn-instalar').style.display='inline-block';
+});
+window.addEventListener('appinstalled',()=>{
+  document.getElementById('btn-instalar').style.display='none';deferredPrompt=null;
+});
+function instalarApp(){
+  if(deferredPrompt){deferredPrompt.prompt();deferredPrompt.userChoice.then(()=>{deferredPrompt=null;document.getElementById('btn-instalar').style.display='none';});}
+  else{alert('Para instalar:\n• Android: menú ⋮ → "Añadir a pantalla de inicio"\n• iPhone: compartir → "Añadir a pantalla de inicio"');}
+}
+</script>
+</body></html>
